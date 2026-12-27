@@ -44,7 +44,9 @@ As [pointed out to me on Twitter](https://twitter.com/cirrus_labs/status/1727415
 
 ## macOS
 
-Currently, only macOS Ventura is supported, building will take ***at least 40-50 minutes** as the official 11GiB macOS installer is downloaded and used in the Nix sandbox. **No user interaction is required**. Be patient and sit tight.
+macOS Ventura (13) and macOS Tahoe (26) are supported. Building takes ***at least 40-50 minutes**: the official macOS installer (about 11GiB for Ventura, 18GiB for Tahoe) is downloaded and used in the Nix sandbox. Tahoe defaults to an 80GB disk. **No user interaction is required**. Be patient and sit tight.
+
+The Tahoe builder uses the current [Quickemu OpenCore image](https://github.com/quickemu-project/quickemu-opencore) (patched for `iMac20,1` and `Skylake-Client`) and copies the whole `InstallAssistant.pkg` byte-exact as the `pkgdmg` SharedSupport. Stage 1 runs with no NIC and blackholes Apple's installer endpoints so verification fails fast instead of hanging; a watchdog retries a stalled `startosinstall` attempt automatically. After the automatic-update screen, Setup Assistant can stall on a spinner without Metal; the builder resets the VM as Quickemu recommends and continues logging in to enable SSH.
 
 <img src="https://github.com/MatthewCroughan/NixThePlanet/assets/26458780/2720900d-637c-4cc3-9dbb-3be11da8c729">
 
@@ -60,6 +62,12 @@ You can pass QEMU flags like `-vnc`
 
 `nix run github:matthewcroughan/NixThePlanet#macos-ventura -- -vnc 0.0.0.0:1`
 
+#### Launch macOS Tahoe with a single `nix` command
+
+`nix run github:matthewcroughan/NixThePlanet#macos-tahoe`
+
+Pass QEMU flags after `--`, for example `nix run .#macos-tahoe -- -vnc 0.0.0.0:1`.
+
 #### Using the nixosModule
 
 To enable the VM as a NixOS service via the `nixosModule` enable the macos-ventura module on a `nixosConfiguration` in your `flake.nix`
@@ -67,11 +75,21 @@ To enable the VM as a NixOS service via the `nixosModule` enable the macos-ventu
 - SSH is accessible on port 2222 by default, but is configurable via `services.macos-ventura.sshPort`
 - VNC is accessible on port 5900 by default, but is configurable via `services.macos-ventura.vncDisplayNumber`
 
+The same module is available as `nixtheplanet.nixosModules.macos-tahoe` with `services.macos-tahoe` options; for example:
+
+```nix
+services.macos-tahoe = {
+  enable = true;
+  openFirewall = true;
+  vncListenAddr = "0.0.0.0";
+};
+```
+
 ```nix
 {
   inputs = {
     nixtheplanet.url = "github:matthewcroughan/nixtheplanet";
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-23.05";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
   };
   outputs = { self, nixpkgs, nixtheplanet }: {
     nixosConfigurations.my-machine = nixpkgs.lib.nixosSystem {
@@ -92,21 +110,21 @@ To enable the VM as a NixOS service via the `nixosModule` enable the macos-ventu
 
 #### Using the `makeDarwinImage` function
 
-This flake exports a function `makeDarwinImage` which takes a `diskSizeBytes` argument in order to influence the disk size of the resulting VM, it could be used like this in a `flake.nix` for example
+This flake exports a function `makeDarwinImage` which takes a `macosRelease` argument (`"ventura"` or `"tahoe"`, default `"ventura"`) and a `diskSizeBytes` argument in order to influence the disk size of the resulting VM, it could be used like this in a `flake.nix` for example
 
 ```nix
 {
   inputs = {
     nixtheplanet.url = "github:matthewcroughan/nixtheplanet";
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-23.05";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
   };
   outputs = { self, nixpkgs, nixtheplanet }: {
-    # Create a 60GB Darwin disk image, two ways of doing the same thing
+    # Create an 80GB Darwin disk image, two ways of doing the same thing
     # x is accessing legacyPackages directly from the flake
     # y is applying the overlay from nixtheplanet unto its own instance of nixpkgs
 
-    x = nixtheplanet.legacyPackages.x86_64-linux.makeDarwinImage { diskSizeBytes = 60000000000; };
-    y = (import nixpkgs { system = "x86_64-linux"; overlays = [ nixtheplanet.overlays.default ]; }).makeDarwinImage { diskSizeBytes = 60000000000; };
+    x = nixtheplanet.legacyPackages.x86_64-linux.makeDarwinImage { macosRelease = "tahoe"; diskSizeBytes = 80000000000; };
+    y = (import nixpkgs { system = "x86_64-linux"; overlays = [ nixtheplanet.overlays.default ]; }).makeDarwinImage { macosRelease = "tahoe"; diskSizeBytes = 80000000000; };
   };
 }
 ```
