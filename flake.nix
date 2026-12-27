@@ -18,18 +18,22 @@
         "x86_64-linux"
         "aarch64-linux"
       ];
-      flake = {
+      flake = let
+        mkNixosModule = macosRelease: { ... }: {
+          imports = [ (import ./makeDarwinImage/module.nix { inherit macosRelease; }) ];
+          nixpkgs.overlays = [
+            (self: super: {
+              inherit (inputs.self.legacyPackages.${super.stdenv.hostPlatform.system}) makeDarwinImage;
+              inherit (inputs.self.packages.${super.stdenv.hostPlatform.system}) macos-ventura-image macos-tahoe-image;
+            })
+          ];
+        };
+      in {
         packages.aarch64-linux.macos-ventura-image = throw "QEMU TCG doesn't emulate certain CPU features needed for MacOS x86 to boot, unsupported";
+        packages.aarch64-linux.macos-tahoe-image = throw "QEMU TCG doesn't emulate certain CPU features needed for MacOS x86 to boot, unsupported";
         nixosModules = {
-          macos-ventura = { ... }: {
-            imports = [ ./makeDarwinImage/module.nix ];
-            nixpkgs.overlays = [
-              (self: super: {
-                inherit (inputs.self.legacyPackages.${super.stdenv.hostPlatform.system}) makeDarwinImage;
-                inherit (inputs.self.packages.${super.stdenv.hostPlatform.system}) macos-ventura-image;
-              })
-            ];
-          };
+          macos-ventura = mkNixosModule "ventura";
+          macos-tahoe = mkNixosModule "tahoe";
         };
       };
       perSystem = { config, pkgs, system, ... }:
@@ -47,15 +51,7 @@
         overlayAttrs = config.legacyPackages;
         legacyPackages = {
           inherit osx-kvm;
-          makeDarwinImage = pkgs.callPackage ./makeDarwinImage {
-            # substitute relative input with absolute input
-            qemu_kvm = pkgs.qemu_kvm.overrideAttrs {
-              prePatch = ''
-                substituteInPlace ui/ui-hmp-cmds.c --replace "qemu_input_queue_rel(NULL, INPUT_AXIS_X, dx);" "qemu_input_queue_abs(NULL, INPUT_AXIS_X, dx, 0, 1920);"
-                substituteInPlace ui/ui-hmp-cmds.c --replace "qemu_input_queue_rel(NULL, INPUT_AXIS_Y, dy);" "qemu_input_queue_abs(NULL, INPUT_AXIS_Y, dy, 0, 1080);"
-              '';
-            };
-          };
+          makeDarwinImage = pkgs.callPackage ./makeDarwinImage {};
           makeMsDos622Image = pkgs.callPackage ./makeMsDos622Image {};
           makeWin30Image = pkgs.callPackage ./makeWin30Image {};
           makeWfwg311Image = pkgs.callPackage ./makeWfwg311Image {};
@@ -66,6 +62,10 @@
           macos-ventura = {
             type = "app";
             program = config.packages.macos-ventura-image.runScript;
+          };
+          macos-tahoe = {
+            type = "app";
+            program = config.packages.macos-tahoe-image.runScript;
           };
           msdos622 = {
             type = "app";
@@ -85,7 +85,8 @@
           };
         };
         packages = rec {
-          macos-ventura-image = config.legacyPackages.makeDarwinImage {};
+          macos-ventura-image = config.legacyPackages.makeDarwinImage { macosRelease = "ventura"; };
+          macos-tahoe-image = config.legacyPackages.makeDarwinImage { macosRelease = "tahoe"; };
           msdos622-image = config.legacyPackages.makeMsDos622Image {};
           win30-image = config.legacyPackages.makeWin30Image {};
           wfwg311-image = config.legacyPackages.makeWfwg311Image {};
@@ -98,7 +99,14 @@
           msDos622-repeatability-test = genOverridenDrvLinkFarm msdos622-image 100;
         };
         checks = {
-          macos-ventura = pkgs.callPackage ./makeDarwinImage/vm-test.nix { nixosModule = inputs.self.nixosModules.macos-ventura; };
+          macos-ventura = pkgs.callPackage ./makeDarwinImage/vm-test.nix {
+            nixosModule = inputs.self.nixosModules.macos-ventura;
+            macosRelease = "ventura";
+          };
+          macos-tahoe = pkgs.callPackage ./makeDarwinImage/vm-test.nix {
+            nixosModule = inputs.self.nixosModules.macos-tahoe;
+            macosRelease = "tahoe";
+          };
         };
       };
     };

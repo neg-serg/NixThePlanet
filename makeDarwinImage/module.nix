@@ -1,20 +1,24 @@
+{ macosRelease ? "ventura" }:
 { config, lib, pkgs, ... }:
 let
-  cfg = config.services.macos-ventura;
+  releases = import ./releases.nix;
+  release = releases.${macosRelease};
+  serviceName = "macos-${macosRelease}";
+  cfg = config.services.${serviceName};
 in
 {
-  options.services.macos-ventura = {
-    enable = lib.mkEnableOption "macos-ventura";
+  options.services.${serviceName} = {
+    enable = lib.mkEnableOption serviceName;
     package = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.macos-ventura-image;
-      defaultText = "pkgs.macos-ventura-image";
+      default = pkgs.${"macos-${macosRelease}-image"};
+      defaultText = "pkgs.macos-${macosRelease}-image";
       description = ''
-        Which macOS-ventura-image derivation to use.
+        Which macOS-${macosRelease}-image derivation to use.
       '';
     };
     dataDir = lib.mkOption {
-      default = "/var/lib/nixtheplanet-macos-ventura";
+      default = "/var/lib/nixtheplanet-macos-${macosRelease}";
       type = lib.types.str;
     };
     vncListenAddr = lib.mkOption {
@@ -48,14 +52,14 @@ in
     };
     threads = lib.mkOption {
       type = lib.types.int;
-      default = 4;
+      default = 8;
       description = ''
         Number of qemu CPU threads to assign
       '';
     };
     cores = lib.mkOption {
       type = lib.types.int;
-      default = 2;
+      default = 4;
       description = ''
         Number of qemu CPU cores to assign
       '';
@@ -69,7 +73,7 @@ in
     };
     mem = lib.mkOption {
       type = lib.types.str;
-      default = "4G";
+      default = "8G";
       description = ''
         Amount of qemu memory to assign
       '';
@@ -96,7 +100,7 @@ in
       description = ''
         After running macOS for the first time, you may disable this option.
         This will avoid running the installer again and creating new copies of macOS in the Nix store when a dependency of NixThePlanet changes in Nixpkgs.
-        If `services.macos-ventura.stateless` is enabled, this option must also be enabled.
+        If `services.${serviceName}.stateless` is enabled, this option must also be enabled.
       '';
     };
     openFirewall = lib.mkOption {
@@ -123,29 +127,29 @@ in
   in lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = lib.any (x: x == "*" || x == "macos-ventura") config.nix.settings.allowed-users;
-        message = ''If setting `nix.settings.allowed-users` in your configuration, then `"macos-ventura"` or `"*"` must be in the list'';
+        assertion = lib.any (x: x == "*" || x == serviceName) config.nix.settings.allowed-users;
+        message = ''If setting `nix.settings.allowed-users` in your configuration, then "${serviceName}" or "*" must be in the list'';
       }
       {
         assertion = cfg.stateless -> cfg.createDiskImageIfNotExists;
-        message = "If `services.macos-ventura.stateless` is enabled, then `services.macos-ventura.createDiskImageIfNotExists` must also be enabled.";
+        message = "If `services.${serviceName}.stateless` is enabled, then `services.${serviceName}.createDiskImageIfNotExists` must also be enabled.";
       }
     ];
 
     networking.firewall.allowedTCPPorts = lib.optionals cfg.openFirewall [ (5900 + cfg.vncDisplayNumber) cfg.sshPort ];
 
-    users.users.macos-ventura = {
+    users.users.${serviceName} = {
       isSystemUser = true;
-      group = "macos-ventura";
+      group = serviceName;
     };
-    users.groups.macos-ventura = {};
+    users.groups.${serviceName} = {};
 
     systemd = {
-      services.macos-ventura = {
+      services.${serviceName} = {
         preStart = lib.optionalString cfg.stateless ''
           rm -f *.qcow2
         '';
-        description = "macOS Ventura";
+        description = "macOS ${release.displayName}";
         wantedBy = lib.optionals cfg.autoStart [ "multi-user.target" ];
         serviceConfig = {
           Type = "simple";
@@ -159,4 +163,3 @@ in
     };
   };
 }
-
